@@ -453,3 +453,31 @@ def test_calc_moody_accepts_a_model_name(moody_payload):
 
     for from_name, from_instance in zip(by_name, by_instance):
         np.testing.assert_allclose(from_name, from_instance)
+
+
+def test_colebrook_zero_relative_roughness():
+    """Regression test for #876: Colebrook must converge for k/D == 0 across Re."""
+    model = fm.Colebrook()
+    k_over_d = np.array([0.0, 0.0, 0.0, 0.0, 1e-4], dtype=np.float64)
+    re = np.array([6.5, 2300.0, 1e4, 1e6, 1e5], dtype=np.float64)
+
+    with np.errstate(all="raise"):
+        lam, dlam = model.compute_lambda_and_dlambda_dre(k_over_d, re)
+
+    assert np.all(np.isfinite(lam))
+    assert np.all(np.isfinite(dlam))
+    assert np.all(lam > 0.0)
+    assert np.all(dlam < 0.0)
+
+    # Verify Colebrook equation residual is well below tolerance
+    residual = np.abs(
+        1.0 / np.sqrt(lam) + 2.0 * np.log10(k_over_d / 3.71 + 2.51 / (re * np.sqrt(lam)))
+    )
+    assert np.all(residual < 1e-5)
+
+    # Verify analytical derivative against central finite difference at k/D == 0
+    eps = re * 1e-6
+    lam_plus, _ = model.compute_lambda_and_dlambda_dre(k_over_d, re + eps)
+    lam_minus, _ = model.compute_lambda_and_dlambda_dre(k_over_d, re - eps)
+    fd_dlam = (lam_plus - lam_minus) / (2.0 * eps)
+    np.testing.assert_allclose(dlam, fd_dlam, rtol=1e-4)

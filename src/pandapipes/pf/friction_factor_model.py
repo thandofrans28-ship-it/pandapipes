@@ -183,8 +183,21 @@ LambdaEstimator: TypeAlias = Callable[[Float64_1D, Float64_1D], Float64_1D]
 
 
 def _default_initial_estimator(k_over_D: Float64_1D, re: Float64_1D) -> Float64_1D:
-    """Default lambda estimator used for Colebrook first iteration."""
-    return 1 / (-2 * np.log10(k_over_D / 3.71)) ** 2
+    """Default lambda estimator used for Colebrook first iteration.
+
+    Uses a Clamond (2009) Halley-step approximation of the Colebrook equation
+    so that smooth pipes (``k_over_D == 0``) and low Reynolds numbers
+    (down to ``Re >= 1``) produce a strictly positive, finite initial guess
+    without encountering ``log10(0)``.
+    """
+    ln10 = 2.302585092994045684017991454684364207601
+    x1 = k_over_D * re * (ln10 / (2.0 * 2.51 * 3.71))
+    x2 = np.log(re * (ln10 / (2.0 * 2.51)))
+    f = np.maximum(x2 - 0.2, 0.5)
+    e = (np.log(x1 + f) - 0.2) / (1.0 + x1 + f)
+    f = f - (1.0 + x1 + f + 0.5 * e) * e * (x1 + f) / (1.0 + x1 + f + e * (1.0 + e / 3.0))
+    f = np.maximum(f, 0.05)
+    return (0.5 * ln10 / f) ** 2
 
 
 @dataclass(slots=True)
@@ -198,8 +211,8 @@ class Colebrook(FrictionFactorModel):
         A callable that takes :math:`k/D` and :math:`Re`
         and returns an initial estimate of :math:`\lambda`. This allows
         users to customize the first guess used in the iterative process.
-        If ``None``, a default estimator based on the fully rough
-        Nikuradse equation is used.
+        If ``None``, a smooth-pipe-safe default estimator based on the
+        Clamond (2009) approximation is used.
     :param tolerance:
         Convergence tolerance for :math:`\lambda`. The iteration
         stops when the absolute change between successive estimates falls
